@@ -1,0 +1,66 @@
+# Основная конфигурация ParkCast.
+# Любой параметр из блока project можно переопределить переменной окружения
+# (см. .env.example): PARKCAST_SOURCE_MODE, PARKCAST_DB_PATH, PARKCAST_LOG_LEVEL, PARKCAST_TODAY.
+
+project:
+  db_path: data/warehouse.db        # SQLite-хранилище (все слои)
+  landing_dir: data/landing         # исходные файлы в неизменном виде
+  log_dir: logs
+  source_mode: online               # online — реальные API; offline — локальные генераторы того же формата
+  log_level: INFO
+  history_start: "2023-01-01"       # с какой даты собираем историю
+
+http:
+  timeout_sec: 30
+  max_retries: 5
+  backoff_sec: 2                    # пауза растёт как backoff * 2^попытка
+  user_agent: "ParkCast/1.0 (student project, data management)"
+
+osm:
+  endpoints:                        # основное зеркало + запасные
+    - https://overpass-api.de/api/interpreter
+    - https://overpass.kumi.systems/api/interpreter
+    - https://maps.mail.ru/osm/tools/overpass/api/interpreter
+  area_name: "Москва"
+  bbox: {south: 55.5, west: 37.3, north: 55.9, east: 37.9}   # как в первом прототипе parsing_open_meteo.py
+  top_n: 10                         # сколько крупнейших парков берём
+  min_area_ha: 15
+  exclude_name_patterns: ["лесопарк", "сквер", "бульвар", "заказник"]
+  refresh_days: 7                   # снимок OSM обновляется раз в неделю
+
+weather:
+  archive_url: https://archive-api.open-meteo.com/v1/archive
+  forecast_url: https://api.open-meteo.com/v1/forecast
+  archive_lag_days: 5               # архив Open-Meteo отстаёт на несколько дней
+  past_days: 7                      # forecast API отдаёт и прошедшие дни — закрывают «дыру» архива
+  forecast_days: 7
+  request_pause_sec: 0.3            # бережём лимит запросов
+  daily_vars:
+    - temperature_2m_mean
+    - temperature_2m_max
+    - temperature_2m_min
+    - precipitation_sum
+    - wind_speed_10m_max
+    - weather_code
+  timezone: Europe/Moscow
+
+visits:
+  incoming_dir: data/incoming/visits   # сюда «счётчики» складывают CSV
+  simulator:
+    enabled: true
+    seed: 42
+    error_rate: 0.01                   # доля испорченных строк для проверки DQ
+
+model:
+  horizon_days: 7
+  cv_folds: 4
+  test_days: 28
+  peak_quantile: 0.9                   # порог «пикового дня» для дашборда
+  min_improvement_vs_baseline: 0.10
+
+dq:
+  rules_file: config/dq_rules.yaml
+  block_on_error: true                 # ошибка уровня error останавливает пересчёт витрин
+
+lineage:
+  file: config/lineage.yaml

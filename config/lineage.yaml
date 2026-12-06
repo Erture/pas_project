@@ -1,0 +1,36 @@
+# Происхождение ключевых показателей: от дашборда до источника.
+# Загружается в таблицу meta_lineage и показывается в операционном дашборде.
+
+metrics:
+  forecast_visitors:
+    title: "Прогноз посетителей на 7 дней"
+    chain:
+      - {layer: dashboard, object: "Предметный дашборд → «Прогноз на 7 дней», «Пиковые дни»", detail: "сумма и значения y_pred лучшей модели"}
+      - {layer: mart, object: "mart_forecast.y_pred", detail: "models.forecast(): лучшая по MAE модель, обученная на всей истории"}
+      - {layer: mart, object: "mart_park_day", detail: "marts.build_mart_park_day(): календарь × парки + погода + lag7, roll28_lag7"}
+      - {layer: core, object: "fact_weather, fact_visits, dim_date, dim_park", detail: "core.load_facts(), core.build_dim_date(), core.apply_scd2()"}
+      - {layer: staging, object: "stg_weather, stg_visits", detail: "staging.stage_weather(): приоритет archive > forecast; staging.stage_visits(): типы, дубли, карантин"}
+      - {layer: raw, object: "raw_weather, raw_visits", detail: "исходный JSON ответа / строки CSV как текст + load_id"}
+      - {layer: ingest, object: "ingest.weather, ingest.visits", detail: "инкремент по водяному знаку; журнал meta_load_log"}
+      - {layer: source, object: "Open-Meteo Forecast/Archive API; CSV счётчиков", detail: "daily: temperature_2m_*, precipitation_sum, wind_speed_10m_max, weather_code"}
+
+  mean_temperature:
+    title: "Средняя температура дня"
+    chain:
+      - {layer: dashboard, object: "Предметный дашборд → «Как погода меняет посещаемость»", detail: "интервалы температуры"}
+      - {layer: mart, object: "mart_park_day.t_mean", detail: "без преобразований"}
+      - {layer: core, object: "fact_weather.t_mean", detail: "только актуальные парки dim_park"}
+      - {layer: staging, object: "stg_weather.t_mean", detail: "если mean нет — (max + min) / 2; вне [-60; 60] → stg_rejects"}
+      - {layer: raw, object: "raw_weather.payload → daily.temperature_2m_mean", detail: "JSON целиком"}
+      - {layer: ingest, object: "ingest.weather.ingest_weather()", detail: "запрос на парк; retry, таймаут"}
+      - {layer: source, object: "Open-Meteo Archive API", detail: "ERA5, координаты центра парка"}
+
+  park_area:
+    title: "Площадь парка"
+    chain:
+      - {layer: dashboard, object: "Операционный дашборд → «История справочника парков»", detail: "версии SCD2"}
+      - {layer: core, object: "dim_park.area_ha", detail: "core.apply_scd2(): новая версия при смене хеша атрибутов"}
+      - {layer: staging, object: "stg_parks.area_ha", detail: "площадь по габаритам (bbox) объекта, га; склейка way/relation по имени"}
+      - {layer: raw, object: "raw_osm_parks.payload → bounds", detail: "элемент Overpass целиком"}
+      - {layer: ingest, object: "ingest.osm.ingest_osm()", detail: "раз в refresh_days; снимок JSON + CSV в landing"}
+      - {layer: source, object: "OpenStreetMap, Overpass API", detail: "leisure=park с name в границах города"}

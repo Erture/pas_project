@@ -1,0 +1,147 @@
+# Правила контроля качества. Выполняются после загрузки слоя CORE.
+# severity: error — блокирует пересчёт витрин и прогноза; warning — только записывается в журнал.
+# Подстановки: {history_start}, {today}, {archive_end} берутся из конфигурации.
+
+rules:
+  # --- полнота ---
+  - id: weather_t_mean_not_null
+    type: not_null
+    table: fact_weather
+    column: t_mean
+    severity: error
+    description: "У каждого дня есть средняя температура"
+  - id: weather_calendar_complete
+    type: calendar_completeness
+    table: fact_weather
+    date_from: "{history_start}"
+    date_to: "{archive_end}"
+    severity: error
+    description: "Погода есть по каждому парку за каждый день истории"
+  - id: visits_calendar_complete
+    type: calendar_completeness
+    table: fact_visits
+    date_from: "{history_start}"
+    date_to: "{yesterday}"
+    max_missing_share: 0.01
+    severity: warning
+    description: "Пропусков посещаемости не больше 1%"
+
+  # --- уникальность ---
+  - id: visits_unique
+    type: unique
+    table: fact_visits
+    columns: [park_id, date]
+    severity: error
+    description: "Одна строка посещаемости на парк и день"
+  - id: weather_unique
+    type: unique
+    table: fact_weather
+    columns: [park_id, date]
+    severity: error
+    description: "Одна строка погоды на парк и день"
+  - id: dim_park_one_current
+    type: unique
+    table: dim_park
+    columns: [park_id]
+    where: "is_current = 1"
+    severity: error
+    description: "У парка ровно одна актуальная версия"
+
+  # --- допустимость значений ---
+  - id: weather_code_known
+    type: accepted_values
+    table: fact_weather
+    column: weather_code
+    ref_table: dim_weather_code
+    ref_column: code
+    severity: warning
+    description: "Код погоды есть в справочнике WMO"
+  - id: weather_source_valid
+    type: in_list
+    table: fact_weather
+    column: source
+    values: [archive, forecast]
+    severity: error
+    description: "Источник погоды — archive или forecast"
+
+  # --- соответствие типов ---
+  - id: visitors_is_integer
+    type: column_type
+    table: fact_visits
+    column: visitors
+    expected: integer
+    severity: error
+    description: "visitors — целое число"
+  - id: visits_date_iso
+    type: iso_date
+    table: fact_visits
+    column: date
+    severity: error
+    description: "date в формате YYYY-MM-DD"
+
+  # --- диапазоны ---
+  - id: t_mean_range
+    type: range
+    table: fact_weather
+    column: t_mean
+    min: -45
+    max: 45
+    severity: error
+    description: "Температура от -45 до +45 °C"
+  - id: precip_range
+    type: range
+    table: fact_weather
+    column: precip_mm
+    min: 0
+    max: 200
+    severity: error
+    description: "Осадки 0–200 мм в сутки"
+  - id: visitors_range
+    type: range
+    table: fact_visits
+    column: visitors
+    min: 0
+    max: 200000
+    severity: error
+    description: "Посетителей 0–200 000 в сутки"
+
+  # --- ссылочная целостность ---
+  - id: visits_park_fk
+    type: referential
+    table: fact_visits
+    column: park_id
+    ref_table: dim_park
+    ref_column: park_id
+    severity: error
+    description: "park_id посещаемости есть в справочнике парков"
+  - id: weather_park_fk
+    type: referential
+    table: fact_weather
+    column: park_id
+    ref_table: dim_park
+    ref_column: park_id
+    severity: error
+    description: "park_id погоды есть в справочнике парков"
+
+  # --- актуальность ---
+  - id: visits_fresh
+    type: freshness
+    table: fact_visits
+    column: date
+    max_lag_days: 3
+    severity: warning
+    description: "Посещаемость не старше 3 дней"
+  - id: forecast_weather_available
+    type: freshness
+    table: fact_weather
+    column: date
+    max_lag_days: -3
+    severity: error
+    description: "Прогноз погоды есть минимум на 3 дня вперёд"
+  - id: osm_snapshot_fresh
+    type: freshness
+    table: stg_parks
+    column: snapshot_date
+    max_lag_days: 14
+    severity: warning
+    description: "Снимок OpenStreetMap не старше 14 дней"
