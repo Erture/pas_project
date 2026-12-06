@@ -30,11 +30,7 @@ streamlit run dashboard/app.py       # дашборды на http://localhost:85
 | `python -m pytest -q` | тесты: идемпотентность, инкремент, сбой источника, SCD2, утечки, DQ |
 | `make install / run / run-offline / dashboard / test` | то же через Makefile |
 
-**Запуск по расписанию** (каждый день в 06:15), `crontab -e`:
 
-```
-15 6 * * * cd /путь/к/проекту && .venv/bin/python -m parkcast run >> logs/cron.log 2>&1
-```
 
 **Демонстрация инкремента**: дату «сегодня» можно подменить — `PARKCAST_TODAY=2026-10-30 python -m parkcast run --offline` догрузит ровно один новый день.
 
@@ -49,42 +45,6 @@ streamlit run dashboard/app.py       # дашборды на http://localhost:85
 
 Открытых дневных данных о посещаемости парков нет, поэтому она **синтетическая** (это разрешено методичкой): `parkcast/simulator.py` считает посетителей по реальной погоде, площади парка, дню недели, праздникам и сезону с детерминированным шумом и намеренно портит ~1% строк (дубли, пропуски, отрицательные значения, неизвестный парк), чтобы было что ловить контролю качества.
 
-## Архитектура
-
-```mermaid
-flowchart TB
-    subgraph SRC[Источники]
-        OSM[OpenStreetMap<br/>Overpass JSON → CSV]
-        OM[Open-Meteo<br/>Archive + Forecast]
-        CSV[Счётчики входов<br/>CSV в день]
-    end
-    ING[Загрузка: retry, таймауты, зеркала,<br/>инкремент, файлы в data/landing]
-    RAW[RAW: raw_osm_parks, raw_weather, raw_visits]
-    STG[STAGING: stg_parks, stg_weather, stg_visits<br/>брак → stg_rejects]
-    CORE[CORE: dim_park SCD2, dim_date, dim_weather_code,<br/>fact_weather, fact_visits, hist_weather_forecast]
-    DQ{DQ: 18 правил}
-    MART[MART: mart_park_day,<br/>mart_forecast, mart_model_metrics]
-    ML[Модели: naive, Ridge, HistGB<br/>rolling-origin CV]
-    META[(META: meta_load_log, meta_dq_results,<br/>meta_lineage, meta_pipeline_runs)]
-    D1[Предметный дашборд]
-    D2[Операционный дашборд]
-    OSM & OM & CSV --> ING --> RAW --> STG --> CORE --> DQ
-    DQ -- ok / warning --> MART
-    DQ -- error: витрины не обновляются --> META
-    MART <--> ML
-    MART --> D1
-    META --> D2
-    ING -.журнал.-> META
-```
-
-| Слой | Ответственность | Как пишется |
-| --- | --- | --- |
-| landing (`data/landing`) | исходные файлы без изменений, имя = load_id | только добавление |
-| raw | то же в таблицах: JSON/CSV как текст + load_id | только добавление |
-| staging | типы, нормализация, дедупликация, склейка сущностей, карантин | upsert по ключу |
-| core | справочники и факты с ключами и историей | upsert, SCD2 для парков |
-| mart | таблицы под вопросы дашбордов и модели | пересборка целиком |
-| meta | журнал загрузок и запусков, результаты DQ, lineage | добавление |
 
 ## Реализация требований
 
